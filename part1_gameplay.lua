@@ -1590,15 +1590,15 @@ if FlyFrame then
     if frameStroke then frameStroke.Color = accent end
 end
 end
-    -- ==========================================
+-- ==========================================
 -- FUN TAB: Flip Character (Перевернуть персонажа)
 -- ==========================================
 do
     local flipConnection = nil
     local isFlipped = false
     local baseHeight = 0
-    
-    -- Настройки (можно вынести в Ctx.Settings, если нужно сохранение)
+
+    -- Настройки
     local HEIGHT_OFFSET = 0.5
     local JUMP_POWER = 50
 
@@ -1606,16 +1606,17 @@ do
         isFlipped = state
         local character = player.Character
         if not character then return end
-        
         local humanoid = character:FindFirstChildOfClass("Humanoid")
         local rootPart = character:FindFirstChild("HumanoidRootPart")
-        
+
         if state then
+            -- ==================
             -- ВКЛЮЧЕНИЕ
+            -- ==================
             if humanoid and rootPart then
                 humanoid.AutoRotate = false
                 humanoid.JumpPower = JUMP_POWER
-                
+
                 -- Отключаем состояния, мешающие перевороту
                 pcall(function()
                     humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
@@ -1628,37 +1629,43 @@ do
                 flipConnection = RunService.Heartbeat:Connect(function()
                     if rootPart and rootPart.Parent and humanoid then
                         local currentPos = rootPart.Position
-                        
-                        -- Проверяем, стоит ли персонаж на земле
                         local isOnGround = humanoid.FloorMaterial ~= Enum.Material.Air
-                        
                         local fixedPos
+
                         if isOnGround then
                             -- На земле: фиксируем высоту + смещение
                             fixedPos = Vector3.new(currentPos.X, baseHeight + HEIGHT_OFFSET, currentPos.Z)
-                            -- Обновляем базовую высоту при движении по неровностям
                             baseHeight = currentPos.Y - HEIGHT_OFFSET
                         else
                             -- В воздухе: позволяем физике работать по Y
                             fixedPos = Vector3.new(currentPos.X, currentPos.Y, currentPos.Z)
                         end
-                        
+
                         -- Применяем переворот (180 градусов по Z)
                         rootPart.CFrame = CFrame.new(fixedPos) * CFrame.Angles(0, 0, math.rad(180))
                     end
                 end)
-                
+
                 if Ctx.Notify then Ctx.Notify("Fun", "Персонаж перевернут!", 2, "info") end
             end
         else
-            -- ВЫКЛЮЧЕНИЕ
+            -- ==================
+            -- ВЫКЛЮЧЕНИЕ (ИСПРАВЛЕНО)
+            -- ==================
             if flipConnection then
                 flipConnection:Disconnect()
                 flipConnection = nil
             end
-            
+
+            -- ⚠️ КЛЮЧЕВОЕ ИСПРАВЛЕНИЕ: сбрасываем CFrame, убирая переворот по Z
+            -- Иначе персонаж останется "вверх ногами" и провалится под землю
+            if rootPart then
+                rootPart.CFrame = CFrame.new(rootPart.Position)
+            end
+
             if humanoid then
                 humanoid.AutoRotate = true
+
                 -- Возвращаем нормальные состояния
                 pcall(function()
                     humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
@@ -1666,7 +1673,7 @@ do
                     humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
                 end)
             end
-            
+
             if Ctx.Notify then Ctx.Notify("Fun", "Нормальное положение", 2, "success") end
         end
     end)

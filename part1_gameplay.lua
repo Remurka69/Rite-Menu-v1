@@ -1350,11 +1350,10 @@ do
 end
 
 -- ==========================================
--- FUN TAB: Spin TP to Player (с высотой и вращением)
+-- FUN TAB: Spin TP to Player (Раскрывающееся меню)
 -- ==========================================
 do
     local FunTab = Ctx.Pages.Fun
-    
     local spinTarget = nil
     local spinConnection = nil
     local spinRadius = 5
@@ -1367,30 +1366,112 @@ do
     local selfSpinSpeed = 360
     local selfSpinAngle = 0
 
-    -- Dropdown для выбора игрока
-    CreatePlayerListDropdown(FunTab, "Spin Target", function(name)
-        spinTarget = Players:FindFirstChild(name)
-        if Ctx.Notify then
-            Ctx.Notify("Spin TP", "Цель: " .. (name or "не выбрана"), 2, "info")
+    -- Размеры для анимации раскрытия
+    local HEADER_H = 38
+    local BODY_H = 300 -- Высота тела (6 элементов + отступы)
+
+    -- 1. Создаем главный контейнер
+    local SpinContainer = Instance.new("Frame")
+    SpinContainer.Size = UDim2.new(1, -6, 0, HEADER_H)
+    SpinContainer.BackgroundColor3 = Theme.ElementBg
+    SpinContainer.ClipsDescendants = true
+    SpinContainer.Parent = FunTab
+    Instance.new("UICorner", SpinContainer).CornerRadius = UDim.new(0, 6)
+
+    -- 2. Заголовок (Название функции)
+    local SpinLabel = Instance.new("TextLabel", SpinContainer)
+    SpinLabel.Size = UDim2.new(1, -60, 0, HEADER_H) 
+    SpinLabel.Position = UDim2.new(0, 12, 0, 0)
+    SpinLabel.BackgroundTransparency = 1
+    SpinLabel.Text = "Spin TP to Player"
+    SpinLabel.TextColor3 = Theme.TextDark
+    SpinLabel.Font = FontMain
+    SpinLabel.TextSize = 13
+    SpinLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+    -- 3. Тумблер включения (в шапке)
+    local SpinSwitch = Instance.new("TextButton", SpinContainer)
+    SpinSwitch.Size = UDim2.new(0, 36, 0, 20)
+    SpinSwitch.Position = UDim2.new(1, -48, 0, 9) 
+    SpinSwitch.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
+    SpinSwitch.Text = ""
+    SpinSwitch.ZIndex = 10
+    Instance.new("UICorner", SpinSwitch).CornerRadius = UDim.new(1, 0)
+
+    local SpinCircle = Instance.new("Frame", SpinSwitch)
+    SpinCircle.Size = UDim2.new(0, 14, 0, 14)
+    SpinCircle.Position = UDim2.new(0, 3, 0.5, -7)
+    SpinCircle.BackgroundColor3 = Color3.fromRGB(200, 200, 200)
+    SpinCircle.ZIndex = 11
+    Instance.new("UICorner", SpinCircle).CornerRadius = UDim.new(1, 0)
+
+    -- 4. Тело контейнера (где будут настройки)
+    local SpinBody = Instance.new("Frame", SpinContainer)
+    SpinBody.Size = UDim2.new(1, 0, 0, 0)
+    SpinBody.Position = UDim2.new(0, 0, 0, HEADER_H)
+    SpinBody.BackgroundTransparency = 1
+    SpinBody.Visible = false
+    SpinBody.ZIndex = 1
+
+    -- Добавляем UIListLayout, чтобы настройки внутри автоматически выстраивались в столбик
+    local SpinBodyLayout = Instance.new("UIListLayout", SpinBody)
+    SpinBodyLayout.Padding = UDim.new(0, 6)
+    SpinBodyLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    Instance.new("UIPadding", SpinBody).PaddingTop = UDim.new(0, 6)
+
+    -- Функция плавного раскрытия/скрытия
+    local function setExpanded(expanded)
+        if expanded then
+            SpinBody.Visible = true
+            TweenService:Create(SpinContainer, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = UDim2.new(1, -6, 0, HEADER_H + BODY_H)}):Play()
+            TweenService:Create(SpinBody, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = UDim2.new(1, 0, 0, BODY_H)}):Play()
+        else
+            local tw = TweenService:Create(SpinContainer, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {Size = UDim2.new(1, -6, 0, HEADER_H)})
+            TweenService:Create(SpinBody, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {Size = UDim2.new(1, 0, 0, 0)}):Play()
+            tw:Play()
+            tw.Completed:Connect(function()
+                if not spinEnabled then SpinBody.Visible = false end
+            end)
         end
+    end
+
+    -- 5. Заполняем тело настройками (Вместо FunTab передаем SpinBody как родителя)
+    CreatePlayerListDropdown(SpinBody, "Spin Target", function(name)
+        spinTarget = Players:FindFirstChild(name)
+        if Ctx.Notify then Ctx.Notify("Spin TP", "Цель: " .. (name or "не выбрана"), 2, "info") end
     end)
 
-    -- Тумблер включения вращения вокруг игрока
-    CreateToggle(FunTab, "Spin TP to Player", function(state)
-        spinEnabled = state
-        if state then
+    CreateSlider(SpinBody, "Spin Radius", 2, 20, 5, function(v) spinRadius = v end)
+    CreateSlider(SpinBody, "Spin Speed", 1, 10, 2, function(v) spinSpeed = v end)
+    CreateSlider(SpinBody, "Spin Height", 0, 10, 3, function(v) spinHeight = v end)
+
+    CreateToggle(SpinBody, "Self Spin (Rotate Around Axis)", function(state)
+        selfSpinEnabled = state
+        if not state then selfSpinAngle = 0 end
+    end)
+
+    CreateSlider(SpinBody, "Self Spin Speed", 90, 1440, 360, function(v) selfSpinSpeed = v end)
+
+    -- 6. Логика нажатия на тумблер
+    SpinSwitch.MouseButton1Click:Connect(function()
+        spinEnabled = not spinEnabled
+        
+        if spinEnabled then
+            -- Визуал включения
+            TweenService:Create(SpinSwitch, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundColor3 = Theme.Lavender}):Play()
+            TweenService:Create(SpinCircle, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Position = UDim2.new(1, -17, 0.5, -7)}):Play()
+            SpinLabel.TextColor3 = Theme.Text
+            setExpanded(true) -- Раскрываем меню
+            if Ctx.Notify then Ctx.Notify("Spin TP", Ctx.UIStrings[Ctx.Language].Enabled, 2, "success") end
+
+            -- === ЛОГИКА ВРАЩЕНИЯ ===
             local myChar = player.Character
             local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
-            local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
-
-            -- Сохраняем позицию, чтобы вернуться после выключения
             savedPosition = myHRP and myHRP.CFrame or nil
             spinAngle = 0
             selfSpinAngle = 0
-
             if spinConnection then spinConnection:Disconnect() end
 
-            -- Включаем noclip, чтобы не застревать в стенах при быстром вращении
             local savedNoclip = Settings.Noclip
             Settings.Noclip = true
 
@@ -1399,106 +1480,63 @@ do
                 local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
                 local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
 
-                -- Если цель пропала — выключаем
-                if not spinTarget or not spinTarget.Parent then
-                    spinTarget = nil
-                    return
-                end
+                if not spinTarget or not spinTarget.Parent then spinTarget = nil; return end
 
                 local targetChar = spinTarget.Character
                 local targetHRP = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
 
                 if myHRP and targetHRP then
-                    -- Увеличиваем угол (скорость зависит от dt, чтобы было плавно)
                     spinAngle = spinAngle + dt * spinSpeed
+                    if selfSpinEnabled then selfSpinAngle = selfSpinAngle + dt * selfSpinSpeed end
 
-                    -- Если включено вращение вокруг своей оси
-                    if selfSpinEnabled then
-                        selfSpinAngle = selfSpinAngle + dt * selfSpinSpeed
-                    end
-
-                    -- Вычисляем позицию на окружности вокруг цели
                     local offsetX = math.cos(spinAngle) * spinRadius
                     local offsetZ = math.sin(spinAngle) * spinRadius
                     local newPos = targetHRP.Position + Vector3.new(offsetX, spinHeight, offsetZ)
 
-                    -- Создаём CFrame с учётом вращения вокруг своей оси
                     local finalCFrame = CFrame.new(newPos)
                     if selfSpinEnabled then
                         finalCFrame = finalCFrame * CFrame.Angles(0, math.rad(selfSpinAngle), 0)
                     end
 
-                    -- Телепортируем персонажа
                     myHRP.CFrame = finalCFrame
-
-                    -- Обнуляем скорость, чтобы не было инерции
                     myHRP.Velocity = Vector3.new(0, 0, 0)
                     myHRP.RotVelocity = Vector3.new(0, 0, 0)
-
-                    -- Чтобы персонаж не падал и стоял ровно
                     if myHum then myHum.PlatformStand = true end
                 end
             end)
 
-            -- Запоминаем noclip, чтобы вернуть его при выключении
-            spinConnection:Once("Disconnect", function()
-                Settings.Noclip = savedNoclip
-            end)
-            -- Сохраняем ссылку для ручного отключения
+            -- Возврат Noclip при отключении
+            spinConnection:Once("Disconnect", function() Settings.Noclip = savedNoclip end)
             local originalDisconnect = spinConnection.Disconnect
-            local wrappedConn = spinConnection
             spinConnection.Disconnect = function(self)
                 Settings.Noclip = savedNoclip
                 originalDisconnect(self)
             end
 
         else
-            -- Выключаем
+            -- Визуал выключения
+            TweenService:Create(SpinSwitch, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundColor3 = Color3.fromRGB(60, 60, 70)}):Play()
+            TweenService:Create(SpinCircle, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Position = UDim2.new(0, 3, 0.5, -7)}):Play()
+            SpinLabel.TextColor3 = Theme.TextDark
+            setExpanded(false) -- Сворачиваем меню
+            if Ctx.Notify then Ctx.Notify("Spin TP", Ctx.UIStrings[Ctx.Language].Disabled, 2, "info") end
+
+            -- === ОСТАНОВКА ВРАЩЕНИЯ ===
             if spinConnection then
                 spinConnection:Disconnect()
                 spinConnection = nil
             end
-
-            -- Возвращаем персонажа на исходную позицию
             if savedPosition and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
                 player.Character.HumanoidRootPart.CFrame = savedPosition
                 player.Character.HumanoidRootPart.Velocity = Vector3.new(0, 0, 0)
                 player.Character.HumanoidRootPart.RotVelocity = Vector3.new(0, 0, 0)
             end
             savedPosition = nil
-
+            
             local myChar = player.Character
             local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
             if myHum then myHum.PlatformStand = false end
         end
-    end)
-
-    -- Слайдер радиуса орбиты
-    CreateSlider(FunTab, "Spin Radius", 2, 20, 5, function(v)
-        spinRadius = v
-    end)
-
-    -- Слайдер скорости вращения вокруг игрока
-    CreateSlider(FunTab, "Spin Speed", 1, 10, 2, function(v)
-        spinSpeed = v
-    end)
-
-    -- Слайдер высоты над игроком
-    CreateSlider(FunTab, "Spin Height", 0, 10, 3, function(v)
-        spinHeight = v
-    end)
-
-    -- Тумблер вращения вокруг своей оси
-    CreateToggle(FunTab, "Self Spin (Rotate Around Axis)", function(state)
-        selfSpinEnabled = state
-        if not state then
-            selfSpinAngle = 0
-        end
-    end)
-
-    -- Слайдер скорости вращения вокруг своей оси
-    CreateSlider(FunTab, "Self Spin Speed", 90, 1440, 360, function(v)
-        selfSpinSpeed = v
     end)
 end
     
